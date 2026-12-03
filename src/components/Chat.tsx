@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import type { ActionPayload } from "@a2ui/web_core";
 import { ArrowDown } from "reicon-react";
+import { formatA2uiActionPrompt } from "../lib/a2ui";
 import type { Conversation } from "../lib/types";
 import { useChat } from "../hooks/useChat";
 import { useStickyScroll } from "../hooks/useStickyScroll";
@@ -74,6 +76,10 @@ export function Chat({
     onUpdateConversation(conversation.id, { messages: updatedMessages });
   };
 
+  const handleA2uiAction = (action: ActionPayload) => {
+    sendMessage(formatA2uiActionPrompt(action), false);
+  };
+
   useEffect(() => {
     const conversationChanged = conversation?.id !== lastConversationId.current;
     lastConversationId.current = conversation?.id ?? null;
@@ -127,7 +133,7 @@ export function Chat({
             >
               {messages.map((m) => (
                 <div key={m.id} data-msg-id={m.id}>
-                  <Message message={m} onRate={handleRate} />
+                  <Message message={m} onRate={handleRate} onA2uiAction={handleA2uiAction} />
                 </div>
               ))}
               {isThinking && <ThinkingBubble note={statusNote} />}
