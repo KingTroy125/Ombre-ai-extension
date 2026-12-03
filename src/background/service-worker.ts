@@ -1,5 +1,6 @@
 // background/index.ts — Ombre AI Assistant service worker (MV3)
 import type { ChatMessage, RuntimeMessage } from "../lib/types";
+import { buildA2uiUserMessage } from "../lib/a2ui";
 import { migrateSyncToLocal } from "../lib/storage";
 
 const TOQAN_GET_ANSWER_URL = "https://api.toqan.ai/api/get_answer";
@@ -510,7 +511,19 @@ async function handleChatMessageAsync(
     const lastUserMessage =
       messages.filter((m) => m.role === "user").map((m) => m.content).pop() || "";
 
-    const result = await callToqanAPI(lastUserMessage, controller.signal);
+    // Only inject A2UI instructions for React extension surfaces (sidepanel/popup/options).
+    // Content scripts (tabId != null) render vanilla Shadow DOM and do not host @a2ui/react.
+    let promptToSend = lastUserMessage;
+    if (tabId == null && lastUserMessage) {
+      const storedSettings = await chrome.storage.local.get(["toqan_settings"]);
+      const a2uiEnabled =
+        (storedSettings["toqan_settings"] as { a2uiEnabled?: boolean } | undefined)?.a2uiEnabled !== false;
+      if (a2uiEnabled) {
+        promptToSend = buildA2uiUserMessage(lastUserMessage);
+      }
+    }
+
+    const result = await callToqanAPI(promptToSend, controller.signal);
 
     // The user hit "stop" or this was superseded — drop everything quietly
     // instead of appending a reply/error to a conversation they abandoned.
