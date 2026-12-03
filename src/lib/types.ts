@@ -9,6 +9,8 @@ export interface ChatMessage {
   error?: string;
   /** Thumbs up/down feedback the person gave on an assistant message. */
   rating?: "up" | "down";
+  /** Optional declarative A2UI protocol messages attached to an assistant reply. */
+  a2uiMessages?: unknown[];
 }
 
 export interface Conversation {
@@ -24,6 +26,7 @@ export interface ToqanSettings {
   agentId: string;
   apiEndpoint: string;
   quickNotesEnabled: boolean;
+  a2uiEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: ToqanSettings = {
@@ -31,6 +34,7 @@ export const DEFAULT_SETTINGS: ToqanSettings = {
   agentId: "",
   apiEndpoint: "https://api.toqan.ai/api/create_conversation",
   quickNotesEnabled: true,
+  a2uiEnabled: true,
 };
 
 /** Messages exchanged between UI (popup/sidepanel/content) and the background service worker. */

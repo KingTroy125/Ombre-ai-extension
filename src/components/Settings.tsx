@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Eye, EyeOff, Key, Stickynote } from "reicon-react";
+import { Check, Eye, EyeOff, Key, Sparkles, Stickynote } from "reicon-react";
 import { useSettings } from "../hooks/useSettings";
 
 export function Settings() {
@@ -84,6 +84,37 @@ export function Settings() {
             <span
               className={`inline-block h-[16px] w-[16px] rounded-full bg-white shadow transition-transform ${
                 settings.quickNotesEnabled ? "translate-x-[18px]" : "translate-x-[3px]"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between gap-4 border-t border-border pt-3.5">
+          <div className="flex items-center gap-2">
+            <Sparkles size={14} className="feather text-primary" />
+            <div>
+              <div className="text-[13px] font-medium text-foreground">Rich A2UI replies</div>
+              <div className="text-[11.5px] leading-[1.4] text-muted-foreground">
+                Ask Ombre AI to return interactive cards and actions in chat
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.a2uiEnabled}
+            aria-label="Toggle Rich A2UI replies"
+            onClick={() => {
+              update({ a2uiEnabled: !settings.a2uiEnabled });
+              flashSaved();
+            }}
+            className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full border transition-colors ${
+              settings.a2uiEnabled ? "bg-primary border-primary" : "bg-muted border-input"
+            }`}
+          >
+            <span
+              className={`inline-block h-[16px] w-[16px] rounded-full bg-white shadow transition-transform ${
+                settings.a2uiEnabled ? "translate-x-[18px]" : "translate-x-[3px]"
               }`}
             />
           </button>
