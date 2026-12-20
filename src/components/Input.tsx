@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, FileText, Globe2, Mic, Stop, X } from "reicon-react";
 import { cn } from "../lib/utils";
-import { useSpeechToText } from "../hooks/useSpeechToText";
 import { getPageContent } from "../api/toqan";
+import { VoiceComposer } from "./VoiceComposer";
 
 export interface SuggestionItem {
   label: string;
@@ -44,10 +44,10 @@ export function Input({
   showSuggestions = true,
 }: InputProps) {
   const [value, setValue] = useState("");
+  const [voiceMode, setVoiceMode] = useState(false);
   const [pageContextOn, setPageContextOn] = useState(true);
   const [pageInfo, setPageInfo] = useState<{ title: string; url: string; domain: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const baseValueRef = useRef("");
 
   const refreshPageInfo = useCallback(() => {
     void getPageContent().then((res) => {
@@ -129,25 +129,23 @@ export function Input({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   };
 
-  const { isListening, isSupported, error: speechError, toggle: toggleMic } = useSpeechToText((text, isFinal) => {
-    const base = baseValueRef.current;
-    const combined = base ? `${base} ${text}` : text;
-    setValue(combined);
-    requestAnimationFrame(autoresize);
-    if (isFinal) baseValueRef.current = combined;
-  });
+  const isSpeechSupported =
+    typeof window !== "undefined" &&
+    !!(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ??
+      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
+    );
 
   const handleMicClick = () => {
-    if (!isListening) baseValueRef.current = value;
-    toggleMic();
+    if (disabled) return;
+    setVoiceMode(true);
   };
 
   const handleSend = () => {
     if (!value.trim() || disabled) return;
-    if (isListening) toggleMic();
     onSend(value, pageContextOn);
     setValue("");
-    baseValueRef.current = "";
     requestAnimationFrame(autoresize);
   };
 
@@ -184,6 +182,23 @@ export function Input({
       handleSend();
     }
   };
+
+  if (voiceMode) {
+    return (
+      <div className="mx-auto w-full shrink-0 px-3 pb-3 pt-2">
+        <VoiceComposer
+          autoStart
+          disabled={disabled}
+          className="mx-auto max-w-none"
+          onSend={(spoken) => {
+            setVoiceMode(false);
+            onSend(spoken, pageContextOn);
+          }}
+          onCancel={() => setVoiceMode(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full shrink-0 px-3 pb-3 pt-2">
@@ -248,7 +263,7 @@ export function Input({
               }}
               onKeyDown={handleKeyDown}
               rows={1}
-              placeholder={isListening ? "Listening…" : (placeholder ?? "What do you want to do today?")}
+              placeholder={placeholder ?? "What do you want to do today?"}
               className="max-h-40 min-h-[36px] w-full resize-none bg-transparent text-[15px] sm:text-[16px] leading-[1.45] text-foreground placeholder:text-[#8E8E98] caret-[#8B7BFF] focus:outline-none"
             />
           </div>
@@ -261,21 +276,10 @@ export function Input({
               <button
                 type="button"
                 onClick={handleMicClick}
-                disabled={disabled || !isSupported}
-                title={
-                  isListening
-                    ? "Stop listening"
-                    : isSupported
-                      ? "Voice input"
-                      : "Voice input is not supported"
-                }
-                aria-label={isListening ? "Stop listening" : "Voice input"}
-                className={cn(
-                  "focus-ring flex size-8 items-center justify-center rounded-full transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40",
-                  isListening
-                    ? "animate-pulse bg-destructive text-destructive-foreground shadow-[0_0_12px_rgba(242,85,90,0.4)]"
-                    : "border border-white/5 bg-[#16161A] text-[#A1A1AA] hover:bg-white/10 hover:text-foreground active:scale-95",
-                )}
+                disabled={disabled || !isSpeechSupported}
+                title={isSpeechSupported ? "Voice input" : "Voice input is not supported"}
+                aria-label="Voice input"
+                className="focus-ring flex size-8 items-center justify-center rounded-full border border-white/5 bg-[#16161A] text-[#A1A1AA] transition-all duration-150 hover:bg-white/10 hover:text-foreground active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Mic size={15} className="feather" />
               </button>
@@ -330,12 +334,6 @@ export function Input({
               )}
             </div>
           </div>
-
-          {speechError && (
-            <p className="px-4 pb-2.5 text-[11px] leading-snug text-destructive" role="alert">
-              {speechError}
-            </p>
-          )}
         </div>
       </div>
 
