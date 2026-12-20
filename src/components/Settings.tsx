@@ -1,11 +1,45 @@
-import { useState } from "react";
-import { Check, Eye, EyeOff, Key, Sparkles, Stickynote } from "reicon-react";
+import { useCallback, useEffect, useState } from "react";
+import { Check, Eye, EyeOff, Key, Mic, Sparkles, Stickynote } from "reicon-react";
 import { useSettings } from "../hooks/useSettings";
+import {
+  getMicrophonePermissionState,
+  isExtensionOverlaySurface,
+  openMicrophoneSetupTab,
+  requestMicrophoneAccess,
+  type MicPermissionState,
+} from "../lib/microphone";
 
 export function Settings() {
   const { settings, update, loaded } = useSettings();
   const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [micState, setMicState] = useState<MicPermissionState>("unknown");
+  const [micRequesting, setMicRequesting] = useState(false);
+  const highlightMic =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mic") === "1";
+
+  const refreshMicState = useCallback(async () => {
+    setMicState(await getMicrophonePermissionState());
+  }, []);
+
+  useEffect(() => {
+    void refreshMicState();
+  }, [refreshMicState]);
+
+  const handleRequestMic = async () => {
+    if (isExtensionOverlaySurface()) {
+      await openMicrophoneSetupTab();
+      return;
+    }
+    setMicRequesting(true);
+    try {
+      const result = await requestMicrophoneAccess();
+      setMicState(result === "granted" ? "granted" : "denied");
+    } finally {
+      setMicRequesting(false);
+    }
+  };
 
   const flashSaved = () => {
     setSaved(true);
@@ -117,6 +151,42 @@ export function Settings() {
                 settings.a2uiEnabled ? "translate-x-[18px]" : "translate-x-[3px]"
               }`}
             />
+          </button>
+        </div>
+
+        <div
+          className={`mt-3.5 flex items-center justify-between gap-4 border-t border-border pt-3.5 ${
+            highlightMic ? "rounded-lg bg-primary/10 px-2.5 py-2.5 -mx-2.5 border border-primary/35" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Mic size={14} className="feather shrink-0 text-primary" />
+            <div>
+              <div className="text-[13px] font-medium text-foreground">Microphone access</div>
+              <div className="text-[11.5px] leading-[1.4] text-muted-foreground">
+                {micState === "granted"
+                  ? "Allowed — voice mode is ready in the side panel and popup"
+                  : micState === "denied"
+                    ? "Blocked in Chrome — allow microphone in extension site settings"
+                    : "Grant once here so voice mode works inside the side panel"}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleRequestMic()}
+            disabled={micRequesting || micState === "granted"}
+            className={`focus-ring shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+              micState === "granted"
+                ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                : "bg-primary text-primary-foreground hover:brightness-110 disabled:opacity-50"
+            }`}
+          >
+            {micState === "granted"
+              ? "Allowed"
+              : micRequesting
+                ? "Requesting…"
+                : "Allow microphone"}
           </button>
         </div>
       </div>
