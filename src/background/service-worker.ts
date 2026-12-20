@@ -93,7 +93,7 @@ let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
 function keepAlive() {
   try {
     chrome.runtime.getPlatformInfo(() => {});
-  } catch (_) {
+  } catch {
     /* noop */
   }
 }
