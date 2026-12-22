@@ -121,6 +121,77 @@ export function useChat({ conversation, onUpdateConversation, onEnsureConversati
     return unsubscribe;
   }, [appendMessage]);
 
+  const dispatchChatRequest = useCallback(
+    async (
+      convoId: string,
+      priorMessages: ChatMessage[],
+      userMessage: ChatMessage,
+      nextMessages: ChatMessage[],
+      requestId: string,
+      forcePageContext?: boolean,
+    ) => {
+      const trimmed = userMessage.content;
+      try {
+        // The composer toggle controls whether page content is attached.
+        // Explicit page questions still work for callers without a toggle.
+        const pageIntent = PAGE_INTENT_RE.test(trimmed);
+        const shouldUsePageContext = forcePageContext ?? pageIntent;
+        if (shouldUsePageContext) {
+          setStatusNote("Reading this page…");
+          const pageResult = await getPageContent();
+          setStatusNote(null);
+
+          // If cancelled or superseded while reading page, exit early
+          if (activeRequestIdRef.current !== requestId) return;
+
+          if (pageResult.success) {
+            pageContextByConversationRef.current.set(convoId, pageResult.data);
+          } else {
+            pageContextByConversationRef.current.delete(convoId);
+            if (pageIntent) {
+              // The user explicitly asked about the page but the tab can't be
+              // read (e.g. chrome:// pages, the web store, blank tabs). Say so
+              // locally instead of letting the AI guess blindly.
+              const helpMessage: ChatMessage = {
+                id: newId(),
+                role: "assistant",
+                content:
+                  "I couldn't read the current tab — extensions can't access browser pages (like settings pages), the web store, or blank tabs. Open a normal webpage and ask again.",
+                createdAt: Date.now(),
+              };
+              const withHelp = [...nextMessages, helpMessage];
+              conversationsRef.current.set(convoId, withHelp);
+              onUpdateConversation(convoId, { messages: withHelp });
+              setThinkingConvoId(null);
+              activeRequestIdRef.current = null;
+              return;
+            }
+          }
+        }
+
+        if (activeRequestIdRef.current !== requestId) return;
+
+        const pageContext = pageContextByConversationRef.current.get(convoId);
+        const messagesToSend = shouldUsePageContext && pageContext
+          ? [...priorMessages, { ...userMessage, content: buildContextualMessage(trimmed, pageContext) }]
+          : nextMessages;
+        await sendChat(messagesToSend, convoId, requestId);
+      } catch (err) {
+        if (activeRequestIdRef.current !== requestId) return;
+        setThinkingConvoId(null);
+        activeRequestIdRef.current = null;
+        appendMessage(convoId, {
+          id: newId(),
+          role: "assistant",
+          content: err instanceof Error ? err.message : "Something went wrong sending your message.",
+          createdAt: Date.now(),
+          error: "send-failed",
+        });
+      }
+    },
+    [onUpdateConversation, appendMessage],
+  );
+
   const sendMessage = useCallback(
     async (text: string, forcePageContext?: boolean) => {
       const trimmed = text.trim();
@@ -151,66 +222,55 @@ export function useChat({ conversation, onUpdateConversation, onEnsureConversati
       setThinkingConvoId(convo.id);
       setStatusNote(null);
 
-      try {
-        // The composer toggle controls whether page content is attached.
-        // Explicit page questions still work for callers without a toggle.
-        const pageIntent = PAGE_INTENT_RE.test(trimmed);
-        const shouldUsePageContext = forcePageContext ?? pageIntent;
-        const shouldLoadPage = shouldUsePageContext;
-        if (shouldLoadPage) {
-          setStatusNote("Reading this page…");
-          const pageResult = await getPageContent();
-          setStatusNote(null);
-
-          // If cancelled or superseded while reading page, exit early
-          if (activeRequestIdRef.current !== requestId) return;
-
-          if (pageResult.success) {
-            pageContextByConversationRef.current.set(convo.id, pageResult.data);
-          } else {
-            pageContextByConversationRef.current.delete(convo.id);
-            if (pageIntent) {
-              // The user explicitly asked about the page but the tab can't be
-              // read (e.g. chrome:// pages, the web store, blank tabs). Say so
-              // locally instead of letting the AI guess blindly.
-              const helpMessage: ChatMessage = {
-                id: newId(),
-                role: "assistant",
-                content:
-                  "I couldn't read the current tab — extensions can't access browser pages (like settings pages), the web store, or blank tabs. Open a normal webpage and ask again.",
-                createdAt: Date.now(),
-              };
-              const withHelp = [...nextMessages, helpMessage];
-              conversationsRef.current.set(convo.id, withHelp);
-              onUpdateConversation(convo.id, { messages: withHelp });
-              setThinkingConvoId(null);
-              activeRequestIdRef.current = null;
-              return;
-            }
-          }
-        }
-
-        if (activeRequestIdRef.current !== requestId) return;
-
-        const pageContext = pageContextByConversationRef.current.get(convo.id);
-        const messagesToSend = shouldUsePageContext && pageContext
-          ? [...current, { ...userMessage, content: buildContextualMessage(trimmed, pageContext) }]
-          : nextMessages;
-        await sendChat(messagesToSend, convo.id, requestId);
-      } catch (err) {
-        if (activeRequestIdRef.current !== requestId) return;
-        setThinkingConvoId(null);
-        activeRequestIdRef.current = null;
-        appendMessage(convo.id, {
-          id: newId(),
-          role: "assistant",
-          content: err instanceof Error ? err.message : "Something went wrong sending your message.",
-          createdAt: Date.now(),
-          error: "send-failed",
-        });
-      }
+      await dispatchChatRequest(convo.id, current, userMessage, nextMessages, requestId, forcePageContext);
     },
-    [conversation, onEnsureConversation, onUpdateConversation, appendMessage]
+    [conversation, onEnsureConversation, onUpdateConversation, dispatchChatRequest]
+  );
+
+  const editAndResendMessage = useCallback(
+    async (messageId: string, newText: string) => {
+      const trimmed = newText.trim();
+      if (!trimmed || !conversation) return;
+
+      const current = conversationsRef.current.get(conversation.id) ?? conversation.messages;
+      const targetIndex = current.findIndex((m) => m.id === messageId && m.role === "user");
+      if (targetIndex === -1) return;
+
+      const requestId = newId();
+      activeRequestIdRef.current = requestId;
+      activeConvoIdRef.current = conversation.id;
+      stoppedConvosRef.current.delete(conversation.id);
+
+      const priorMessages = current.slice(0, targetIndex);
+      const editedMessage: ChatMessage = {
+        id: newId(),
+        role: "user",
+        content: trimmed,
+        createdAt: Date.now(),
+      };
+      const nextMessages = [...priorMessages, editedMessage];
+      conversationsRef.current.set(conversation.id, nextMessages);
+
+      const patch: Partial<Conversation> = { messages: nextMessages };
+      if (targetIndex === 0) {
+        patch.title = titleFromMessage(trimmed);
+      }
+      onUpdateConversation(conversation.id, patch);
+
+      setThinkingConvoId(conversation.id);
+      setStatusNote(null);
+
+      const hadPageContext = pageContextByConversationRef.current.has(conversation.id);
+      await dispatchChatRequest(
+        conversation.id,
+        priorMessages,
+        editedMessage,
+        nextMessages,
+        requestId,
+        hadPageContext ? true : undefined,
+      );
+    },
+    [conversation, onUpdateConversation, dispatchChatRequest]
   );
 
   const stopGeneration = useCallback(() => {
@@ -224,5 +284,5 @@ export function useChat({ conversation, onUpdateConversation, onEnsureConversati
     stopChat(convoId ?? undefined, reqId ?? undefined);
   }, []);
 
-  return { sendMessage, stopGeneration, isThinking, statusNote };
+  return { sendMessage, editAndResendMessage, stopGeneration, isThinking, statusNote };
 }
