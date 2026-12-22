@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ActionPayload } from "@a2ui/web_core";
 import { ArrowDown } from "reicon-react";
 import { formatA2uiActionPrompt } from "../lib/a2ui";
@@ -30,11 +30,12 @@ export function Chat({
   pendingAddText,
   onAddTextSent,
 }: ChatProps) {
-  const { sendMessage, stopGeneration, isThinking, statusNote } = useChat({
+  const { sendMessage, editAndResendMessage, stopGeneration, isThinking, statusNote } = useChat({
     conversation,
     onUpdateConversation,
     onEnsureConversation,
   });
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const { hasApiKey, loaded } = useSettings();
 
   const { containerRef, isPinned, hasUnseenContent, scrollToBottom, anchorToElement, onContentChanged } =
@@ -79,6 +80,16 @@ export function Chat({
   const handleA2uiAction = (action: ActionPayload) => {
     sendMessage(formatA2uiActionPrompt(action), false);
   };
+
+  useEffect(() => {
+    if (isThinking) {
+      setEditingMessageId(null);
+    }
+  }, [isThinking]);
+
+  useEffect(() => {
+    setEditingMessageId(null);
+  }, [conversation?.id]);
 
   useEffect(() => {
     const conversationChanged = conversation?.id !== lastConversationId.current;
@@ -133,7 +144,19 @@ export function Chat({
             >
               {messages.map((m) => (
                 <div key={m.id} data-msg-id={m.id}>
-                  <Message message={m} onRate={handleRate} onA2uiAction={handleA2uiAction} />
+                  <Message
+                    message={m}
+                    onRate={handleRate}
+                    onA2uiAction={handleA2uiAction}
+                    canEdit={!isThinking}
+                    isEditing={editingMessageId === m.id}
+                    onStartEdit={(id) => setEditingMessageId(id)}
+                    onCancelEdit={() => setEditingMessageId(null)}
+                    onSaveEdit={(id, next) => {
+                      setEditingMessageId(null);
+                      void editAndResendMessage(id, next);
+                    }}
+                  />
                 </div>
               ))}
               {isThinking && <ThinkingBubble note={statusNote} />}
